@@ -1,0 +1,250 @@
+-- ===================================================
+-- One-Tap FPS + Aimbot (Player & Bot) + Custom Distance + ESP
+-- Complete Script
+-- ===================================================
+
+-- 1. โหลด Rayfield UI Library
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+-- 2. สร้าง Window หลัก
+local Window = Rayfield:CreateWindow({
+   Name = "One-Tap FPS Hub | Rayfield",
+   LoadingTitle = "กำลังโหลดสคริปต์...",
+   LoadingSubtitle = "by Assistant",
+   ConfigurationSaving = { Enabled = false },
+   KeySystem = false
+})
+
+-- 3. ตั้งค่าบริการและตัวแปรหลัก
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local Settings = {
+    OneTapEnabled = true,
+    AimbotEnabled = false,
+    TargetPart = "Head",
+    FOVSize = 150,
+    MaxDistance = 500, -- ระยะล็อกสูงสุด (Studs)
+    TargetBots = true, -- ล็อกบอท/NPC
+    ShowFOV = true,
+    ESPEnabled = false
+}
+
+-- 4. สร้าง FOV Circle (นิ่งตรงกลางหน้าจอ)
+local FOVCircle = Drawing.new("Circle")
+FOVCircle.Color = Color3.fromRGB(255, 50, 50)
+FOVCircle.Thickness = 1.5
+FOVCircle.NumSides = 60
+FOVCircle.Radius = Settings.FOVSize
+FOVCircle.Filled = false
+FOVCircle.Visible = Settings.ShowFOV
+
+-- 5. สร้าง Tab บน Rayfield UI
+local MainTab = Window:CreateTab("Main", 4483362458)
+local AimTab = Window:CreateTab("Aimbot", 4483362458)
+local VisualTab = Window:CreateTab("ESP (มองทะลุ)", 4483362458)
+
+-- ==================== TAB 1: MAIN ====================
+MainTab:CreateSection("One-Tap System")
+
+MainTab:CreateToggle({
+   Name = "Enable One-Tap Mode",
+   CurrentValue = true,
+   Callback = function(Value)
+       Settings.OneTapEnabled = Value
+   end,
+})
+
+-- ==================== TAB 2: AIMBOT ====================
+AimTab:CreateSection("Aimbot Options")
+
+AimTab:CreateToggle({
+   Name = "Enable Aimbot (ล็อกเป้า)",
+   CurrentValue = false,
+   Callback = function(Value)
+       Settings.AimbotEnabled = Value
+   end,
+})
+
+AimTab:CreateToggle({
+   Name = "Target Bots / NPCs (ล็อกบอทด้วย)",
+   CurrentValue = true,
+   Callback = function(Value)
+       Settings.TargetBots = Value
+   end,
+})
+
+AimTab:CreateDropdown({
+   Name = "Target Part (ตำแหน่งที่จะล็อก)",
+   Options = {"Head", "HumanoidRootPart"},
+   CurrentOption = {"Head"},
+   MultipleOptions = false,
+   Callback = function(Option)
+       Settings.TargetPart = Option[1]
+   end,
+})
+
+AimTab:CreateSlider({
+   Name = "Max Lock Distance (ระยะทางล็อกสูงสุด)",
+   Range = {50, 2000},
+   Increment = 50,
+   CurrentValue = 500,
+   Suffix = " Studs",
+   Callback = function(Value)
+       Settings.MaxDistance = Value
+   end,
+})
+
+AimTab:CreateToggle({
+   Name = "Show FOV Circle (แสดงวงกลมกลางจอ)",
+   CurrentValue = true,
+   Callback = function(Value)
+       Settings.ShowFOV = Value
+       FOVCircle.Visible = Value
+   end,
+})
+
+AimTab:CreateSlider({
+   Name = "FOV Radius (ขนาดวงกลมกลางจอ)",
+   Range = {50, 500},
+   Increment = 10,
+   CurrentValue = 150,
+   Callback = function(Value)
+       Settings.FOVSize = Value
+       FOVCircle.Radius = Value
+   end,
+})
+
+-- ==================== TAB 3: ESP ====================
+VisualTab:CreateSection("Player & Bot ESP")
+
+VisualTab:CreateToggle({
+   Name = "Enable Wallhack ESP",
+   CurrentValue = false,
+   Callback = function(Value)
+       Settings.ESPEnabled = Value
+       if not Value then
+           -- ลบ Highlight ทั้งหมดออกเมื่อปิด
+           for _, obj in pairs(workspace:GetDescendants()) do
+               if obj:IsA("Highlight") and obj.Name == "ESPHighlight" then
+                   obj:Destroy()
+               end
+           end
+       end
+   end,
+})
+
+-- 6. ฟังก์ชันตรวจหา Target ทั้งผู้เล่นและบอท
+local function GetClosestTarget()
+    local closestTarget = nil
+    local shortestDistance = Settings.MaxDistance -- จำกัดระยะไม่เกิน MaxDistance
+
+    local viewportCenter = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+    local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+
+    if not myRoot then return nil end
+
+    -- รวบรวมเป้าหมายทั้งหมด (Players + Bots)
+    local targets = {}
+
+    -- ดึงจาก Players
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character then
+            table.insert(targets, plr.Character)
+        end
+    end
+
+    -- ดึงจาก Workspace (บอท/NPCs)
+    if Settings.TargetBots then
+        for _, obj in pairs(workspace:GetChildren()) do
+            if obj:IsA("Model") and obj ~= LocalPlayer.Character and obj:FindFirstChild("Humanoid") and not Players:GetPlayerFromCharacter(obj) then
+                table.insert(targets, obj)
+            end
+        end
+    end
+
+    -- ค้นหาเป้าหมายที่เข้าเงื่อนไข
+    for _, char in pairs(targets) do
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local targetPart = char:FindFirstChild(Settings.TargetPart)
+
+        if hum and hum.Health > 0 and targetPart then
+            local worldDistance = (targetPart.Position - myRoot.Position).Magnitude
+            
+            -- ตรวจสอบระยะทาง 3D
+            if worldDistance <= Settings.MaxDistance then
+                local screenPos, onScreen = Camera:WorldToViewportPoint(targetPart.Position)
+                
+                if onScreen then
+                    local distanceFromCenter = (Vector2.new(screenPos.X, screenPos.Y) - viewportCenter).Magnitude
+                    
+                    -- ตรวจสอบว่าอยู่ในวงกลม FOV หรือไม่
+                    if distanceFromCenter <= Settings.FOVSize then
+                        if worldDistance < shortestDistance then
+                            shortestDistance = worldDistance
+                            closestTarget = targetPart
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return closestTarget
+end
+
+-- 7. Loop การทำงานหลักแบบ Real-time
+RunService.RenderStepped:Connect(function()
+    -- 1. วงกลม FOV อยู่ตรงกลางหน้าจอนิ่งๆ
+    FOVCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+
+    -- 2. ล็อกเป้าหมายเมื่อคลิกซ้าย
+    if Settings.AimbotEnabled and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+        local target = GetClosestTarget()
+        if target then
+            Camera.CFrame = CFrame.new(Camera.CFrame.Position, target.Position)
+        end
+    end
+
+    -- 3. ระบบ ESP มองทะลุกำแพง (ทั้งคนและบอท)
+    if Settings.ESPEnabled then
+        for _, plr in pairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") then
+                if not plr.Character:FindFirstChild("ESPHighlight") then
+                    local highlight = Instance.new("Highlight")
+                    highlight.Name = "ESPHighlight"
+                    highlight.FillColor = Color3.fromRGB(255, 50, 50)
+                    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+                    highlight.FillTransparency = 0.5
+                    highlight.Parent = plr.Character
+                end
+            end
+        end
+
+        if Settings.TargetBots then
+            for _, obj in pairs(workspace:GetChildren()) do
+                if obj:IsA("Model") and obj ~= LocalPlayer.Character and obj:FindFirstChild("Humanoid") and obj:FindFirstChild("HumanoidRootPart") and not Players:GetPlayerFromCharacter(obj) then
+                    if not obj:FindFirstChild("ESPHighlight") then
+                        local highlight = Instance.new("Highlight")
+                        highlight.Name = "ESPHighlight"
+                        highlight.FillColor = Color3.fromRGB(255, 255, 50) -- บอทสีเหลือง
+                        highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+                        highlight.FillTransparency = 0.5
+                        highlight.Parent = obj
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- แจ้งเตือนเมื่อโหลดสำเร็จ
+Rayfield:Notify({
+   Title = "อัปเดตเรียบร้อย!",
+   Content = "รองรับการล็อกทั้งคนและบอท + ปรับระยะทางได้แล้ว",
+   Duration = 3,
+   Image = 4483362458,
+})
